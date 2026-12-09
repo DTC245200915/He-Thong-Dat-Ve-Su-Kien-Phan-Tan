@@ -424,3 +424,32 @@ http://localhost:5100
 - Thời gian thực hiện: 9 tuần.
 - Tiến độ hiện tại: Hoàn thành các nội dung nền tảng và REST API của tuần 1 đến tuần 3.
 - Trạng thái: Đang phát triển.
+### Tuần 4 - Triển khai hệ thống với Docker
+
+- [x] Rà soát và khắc phục các cảnh báo bảo mật của thư viện NuGet.
+- [x] Cập nhật Microsoft.OpenApi lên phiên bản 2.7.5.
+- [x] Cập nhật System.Security.Cryptography.Pkcs lên phiên bản 9.0.21.
+- [x] Kiểm tra và build thành công toàn bộ Solution.
+- [x] Kiểm thử lại các REST API bằng Postman.
+- [x] Xây dựng Dockerfile cho Ticket.Api.
+- [x] Xây dựng Dockerfile cho Booking.Worker.
+- [x] Xây dựng Dockerfile cho Ticket.Client.
+- [x] Build thành công Docker Image cho cả ba project.
+- [x] Tạo file .dockerignore.
+- [x] Tách cấu hình môi trường thông qua .env và .env.example.
+- [x] Xây dựng file docker-compose.yml.
+- [x] Cấu hình Docker Network và Docker Volume.
+- [x] Triển khai PostgreSQL trong Docker.
+- [x] Triển khai RabbitMQ trong Docker.
+- [x] Truy cập thành công RabbitMQ Management.
+- [x] Triển khai Ticket API trong Docker.
+- [x] Kiểm tra kết nối giữa Ticket API và PostgreSQL.
+- [x] Kiểm thử REST API sau khi triển khai bằng Docker Compose.
+
+**Kết quả đạt được:**
+
+Hệ thống đã triển khai thành công Ticket API, PostgreSQL
+và RabbitMQ bằng Docker Compose. Ticket API hoạt động
+tại cổng 5100 trên máy host và cổng 8080 trong container.
+Các chức năng REST API hiện có hoạt động bình thường
+sau khi đóng gói và triển khai bằng Docker.
