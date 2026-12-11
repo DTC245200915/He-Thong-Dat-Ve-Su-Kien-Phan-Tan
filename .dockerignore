@@ -1,0 +1,28 @@
+# Thu muc build cua .NET
+**/bin/
+**/obj/
+
+# Git
+.git/
+.gitignore
+
+# IDE
+.vs/
+.vscode/
+.idea/
+
+# File cau hinh moi truong
+**/.env
+**/.env.*
+**/secrets.json
+
+# Chung chi bao mat
+**/*.pfx
+**/*.pem
+**/*.key
+
+# File log
+**/*.log
+
+# Tai lieu
+README.md

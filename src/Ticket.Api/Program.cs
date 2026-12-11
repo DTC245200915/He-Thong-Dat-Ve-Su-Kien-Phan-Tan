@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 using Ticket.Api.Data;
 using Ticket.Api.DTOs;
@@ -15,17 +16,32 @@ builder.Services.AddDbContext<TicketDbContext>(options =>
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+// Khởi tạo và cập nhật cơ sở dữ liệu
+using (var scope = app.Services.CreateScope())
 {
-    app.MapOpenApi();
-
-    // Khởi tạo dữ liệu mẫu
-    using var scope = app.Services.CreateScope();
-
     var db = scope.ServiceProvider
         .GetRequiredService<TicketDbContext>();
 
-    SeedData.Initialize(db);
+    // Tự động áp dụng các Migration chưa được thực hiện
+    await db.Database.MigrateAsync();
+
+    app.Logger.LogInformation(
+        "Database migration completed successfully.");
+
+    // Khởi tạo dữ liệu mẫu trong môi trường Development
+    if (app.Environment.IsDevelopment())
+    {
+        SeedData.Initialize(db);
+
+        app.Logger.LogInformation(
+            "Seed data initialized successfully.");
+    }
+}
+
+// Cấu hình OpenAPI
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
 }
 
 // Kiểm tra trạng thái API
@@ -68,6 +84,7 @@ app.MapGet("/events/{id:int}", async (int id, TicketDbContext db) =>
 
     return Results.Ok(item);
 });
+
 // API đặt vé sự kiện
 app.MapPost("/bookings", async (
     CreateBookingRequest request,
