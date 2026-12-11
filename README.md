@@ -453,3 +453,257 @@ và RabbitMQ bằng Docker Compose. Ticket API hoạt động
 tại cổng 5100 trên máy host và cổng 8080 trong container.
 Các chức năng REST API hiện có hoạt động bình thường
 sau khi đóng gói và triển khai bằng Docker.
+
+## Tiến độ tuần 5 (05/12/2026 - 11/12/2026)
+
+### 1. Mục tiêu
+
+- Hoàn thiện cơ chế giao tiếp bất đồng bộ giữa Ticket API và Booking Worker thông qua RabbitMQ.
+- Xây dựng chức năng xử lý yêu cầu đặt vé tự động.
+- Kiểm tra số lượng vé khả dụng trước khi xác nhận đặt vé.
+- Đảm bảo tính nhất quán dữ liệu khi cập nhật trạng thái đặt vé.
+- Kiểm thử hệ thống trên môi trường Docker Compose.
+
+### 2. Công nghệ và thư viện bổ sung
+
+| Công nghệ / Thư viện | Phiên bản | Mục đích |
+|---|---|---|
+| RabbitMQ.Client | 7.1.2 | Gửi và nhận thông điệp |
+| Npgsql | 10.0.0 | Kết nối Worker với PostgreSQL |
+| RabbitMQ | 4.4.1 | Hàng đợi thông điệp |
+| PostgreSQL | 17 | Lưu trữ dữ liệu |
+| Docker Compose | - | Triển khai các thành phần hệ thống |
+
+### 3. Kiến trúc xử lý đặt vé
+
+```mermaid
+flowchart TD
+    A[Ticket Client] -->|HTTP REST| B[Ticket API]
+    B -->|Lưu Booking Pending| E[(PostgreSQL)]
+    B -->|Publish BookingMessage| C[RabbitMQ]
+    C -->|Consume BookingMessage| D[Booking Worker]
+    D -->|Transaction| E
+    D -->|ACK sau khi xử lý| C
+```
+
+Ticket API tiếp nhận yêu cầu đặt vé và tạo bản ghi Booking
+với trạng thái Pending trong PostgreSQL.
+
+Sau đó, API gửi thông điệp vào hàng đợi booking.requests
+của RabbitMQ.
+
+Booking Worker nhận thông điệp, kiểm tra số lượng vé
+khả dụng và cập nhật kết quả xử lý vào cơ sở dữ liệu.
+
+### 4. Các chức năng đã triển khai
+
+#### 4.1. RabbitMQ Publisher
+
+- Kết nối RabbitMQ thông qua RabbitMQ.Client.
+- Đọc cấu hình kết nối từ biến môi trường.
+- Khai báo hàng đợi booking.requests.
+- Chuyển BookingMessage thành dữ liệu JSON.
+- Sử dụng hàng đợi durable và thông điệp persistent.
+- Sử dụng Publisher Confirms.
+- Ghi log quá trình gửi thông điệp.
+
+#### 4.2. RabbitMQ Consumer
+
+- Xây dựng Consumer trong Booking Worker.
+- Nhận thông điệp bất đồng bộ từ RabbitMQ.
+- Giải mã JSON thành BookingMessage.
+- Sử dụng prefetch count bằng 1.
+- Gọi BookingProcessor để xử lý nghiệp vụ.
+- Sử dụng ACK thủ công sau khi xử lý thành công.
+- Đưa lại thông điệp vào hàng đợi khi xảy ra lỗi xử lý phù hợp.
+- Cấu hình hỗ trợ tự động khôi phục kết nối RabbitMQ.
+
+#### 4.3. BookingProcessor
+
+- Kết nối trực tiếp PostgreSQL bằng Npgsql.
+- Kiểm tra thông tin yêu cầu đặt vé.
+- Kiểm tra trạng thái hiện tại của Booking.
+- Sử dụng Transaction để đảm bảo tính nhất quán dữ liệu.
+- Sử dụng SELECT FOR UPDATE để khóa bản ghi Booking.
+- Cập nhật số lượng vé bằng câu lệnh SQL có điều kiện.
+- Hạn chế xử lý trùng yêu cầu đã hoàn thành.
+- Ghi log kết quả xử lý.
+
+#### 4.4. Trạng thái đặt vé
+
+| Trạng thái | Ý nghĩa |
+|---|---|
+| Pending | Yêu cầu đang chờ xử lý |
+| Confirmed | Đặt vé thành công |
+| Rejected | Yêu cầu đặt vé bị từ chối |
+
+### 5. Các file được bổ sung và cập nhật
+
+```text
+src/
+├── Ticket.Api/
+│   ├── Messaging/
+│   │   ├── BookingMessage.cs
+│   │   └── RabbitMqPublisher.cs
+│   ├── Program.cs
+│   └── Ticket.Api.csproj
+│
+└── Booking.Worker/
+    ├── Messaging/
+    │   └── BookingMessage.cs
+    ├── Services/
+    │   └── BookingProcessor.cs
+    ├── Worker.cs
+    ├── Program.cs
+    └── Booking.Worker.csproj
+```
+
+### 6. Triển khai hệ thống
+
+Build mã nguồn:
+
+```powershell
+dotnet build
+```
+
+Khởi động các dịch vụ:
+
+```powershell
+docker compose up -d --build
+```
+
+Kiểm tra trạng thái:
+
+```powershell
+docker compose ps
+```
+
+Kiểm tra log:
+
+```powershell
+docker compose logs --tail=50 ticket-api
+docker compose logs --tail=50 booking-worker
+```
+
+Các dịch vụ đang hoạt động:
+
+- Ticket API: http://localhost:5100
+- RabbitMQ Management: http://localhost:15672
+- PostgreSQL: localhost:5433
+- Booking Worker: chạy nền trong Docker.
+
+### 7. Kết quả kiểm thử bằng Postman
+
+#### 7.1. Trường hợp đặt vé thành công
+
+POST /bookings
+
+```json
+{
+    "eventId": 1,
+    "userId": 1,
+    "quantity": 2
+}
+```
+
+Kết quả:
+
+- HTTP Status: 201 Created.
+- Booking ID: 1.
+- Trạng thái ban đầu: Pending.
+- Trạng thái sau xử lý: Confirmed.
+- Số vé ban đầu: 200.
+- Số vé còn lại: 198.
+
+#### 7.2. Trường hợp không đủ vé
+
+POST /bookings
+
+```json
+{
+    "eventId": 1,
+    "userId": 1,
+    "quantity": 250
+}
+```
+
+Kết quả:
+
+- HTTP Status: 201 Created.
+- Booking ID: 2.
+- Trạng thái ban đầu: Pending.
+- Trạng thái sau xử lý: Rejected.
+- Số vé còn lại: 198.
+- Không thay đổi số lượng vé khi yêu cầu bị từ chối.
+
+#### 7.3. Kiểm tra danh sách đặt vé theo người dùng
+
+GET /users/1/bookings
+
+Kết quả:
+
+- HTTP Status: 200 OK.
+- Booking 1: Confirmed.
+- Booking 2: Rejected.
+- Danh sách được sắp xếp theo thời gian tạo giảm dần.
+
+#### 7.4. Tổng hợp kết quả kiểm thử API
+
+| API | Kết quả |
+|---|---|
+| GET /events | Thành công |
+| GET /events/{id} | Thành công |
+| POST /bookings | Thành công |
+| GET /bookings/{id} | Thành công |
+| GET /users/{userId}/bookings | Thành công |
+
+### 8. Kết quả kiểm tra log
+
+Ticket API:
+
+```text
+Published booking 2 to queue booking.requests
+Booking 2 sent to RabbitMQ
+```
+
+Booking Worker:
+
+```text
+Booking Worker is listening on queue booking.requests
+Received booking 1
+Booking 1 processed: Confirmed, Quantity: 2
+Received booking 2
+Booking 2 processed: Rejected, Quantity: 250
+```
+
+### 9. Đánh giá kết quả tuần 5
+
+- [x] Tích hợp RabbitMQ Publisher.
+- [x] Tích hợp RabbitMQ Consumer.
+- [x] Xây dựng BookingProcessor.
+- [x] Xử lý đặt vé bất đồng bộ.
+- [x] Xác nhận đặt vé khi đủ số lượng.
+- [x] Từ chối đặt vé khi không đủ số lượng.
+- [x] Cập nhật số lượng vé khả dụng.
+- [x] Kiểm thử các API cơ bản.
+- [x] Kiểm tra log hệ thống.
+- [x] Triển khai và kiểm thử bằng Docker Compose.
+
+### 10. Hạn chế hiện tại
+
+- Chưa kiểm thử nhiều yêu cầu đặt vé đồng thời.
+- Chưa kiểm thử đầy đủ khả năng khôi phục sau sự cố.
+- Chưa xử lý triệt để trường hợp lưu Booking thành công
+  nhưng gửi thông điệp RabbitMQ thất bại.
+- Chưa triển khai giới hạn retry và Dead Letter Queue.
+- Container còn thông báo thiếu thư viện GSSAPI,
+  nhưng kết nối PostgreSQL bằng mật khẩu vẫn hoạt động.
+
+### 11. Kết luận
+
+Trong tuần 5, hệ thống đã hoàn thiện luồng xử lý đặt vé
+bất đồng bộ từ Ticket API qua RabbitMQ đến Booking Worker
+và PostgreSQL.
+
+Các trường hợp đặt vé thành công và không đủ vé đều
+đã được kiểm thử thực tế trên môi trường Docker Compose.

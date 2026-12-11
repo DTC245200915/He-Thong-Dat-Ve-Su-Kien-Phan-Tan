@@ -1,13 +1,16 @@
-
 using Microsoft.EntityFrameworkCore;
 using Ticket.Api.Data;
 using Ticket.Api.DTOs;
 using Ticket.Api.Models;
+using Ticket.Api.Messaging;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Đăng ký OpenAPI
 builder.Services.AddOpenApi();
+
+// Đăng ký dịch vụ gửi thông điệp RabbitMQ
+builder.Services.AddSingleton<RabbitMqPublisher>();
 
 // Kết nối PostgreSQL
 builder.Services.AddDbContext<TicketDbContext>(options =>
@@ -88,7 +91,9 @@ app.MapGet("/events/{id:int}", async (int id, TicketDbContext db) =>
 // API đặt vé sự kiện
 app.MapPost("/bookings", async (
     CreateBookingRequest request,
-    TicketDbContext db) =>
+    TicketDbContext db,
+    RabbitMqPublisher publisher,
+    ILogger<Program> logger) =>
 {
     // Kiểm tra số lượng vé
     if (request.Quantity <= 0)
@@ -131,9 +136,43 @@ app.MapPost("/bookings", async (
         CreatedAt = DateTime.UtcNow
     };
 
+    // Lưu yêu cầu đặt vé vào PostgreSQL
     db.Bookings.Add(booking);
     await db.SaveChangesAsync();
 
+    // Tạo thông điệp gửi đến RabbitMQ
+    var message = new BookingMessage(
+        booking.Id,
+        booking.EventId,
+        booking.UserId,
+        booking.Quantity
+    );
+
+    // Gửi thông điệp vào hàng đợi RabbitMQ
+    try
+    {
+        await publisher.PublishAsync(message);
+
+        logger.LogInformation(
+            "Booking {BookingId} sent to RabbitMQ",
+            booking.Id);
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(
+            ex,
+            "Failed to publish booking {BookingId}",
+            booking.Id);
+
+        return Results.Json(new
+        {
+            bookingId = booking.Id,
+            status = booking.Status,
+            message = "Booking saved but message delivery could not be confirmed"
+        }, statusCode: 503);
+    }
+
+    // Trả về kết quả tiếp nhận yêu cầu đặt vé
     return Results.Created($"/bookings/{booking.Id}", new
     {
         booking.Id,
