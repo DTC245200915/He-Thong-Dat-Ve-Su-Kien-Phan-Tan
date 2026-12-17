@@ -707,3 +707,40 @@ và PostgreSQL.
 
 Các trường hợp đặt vé thành công và không đủ vé đều
 đã được kiểm thử thực tế trên môi trường Docker Compose.
+## Tuần 6 (12/12/2026 – 18/12/2026): Kiểm thử và nâng cao độ tin cậy của hệ thống
+
+### Nội dung đã thực hiện
+
+- Kiểm thử tính hợp lệ của dữ liệu đầu vào.
+- Kiểm thử các yêu cầu đặt vé đồng thời.
+- Kiểm thử khả năng chống bán vượt số lượng vé.
+- Kiểm thử khi Booking Worker tạm ngừng hoạt động.
+- Kiểm thử khi RabbitMQ tạm ngừng hoạt động.
+- Bổ sung BookingRecoveryService để tự động phục hồi các yêu cầu Pending.
+- Triển khai và kiểm thử hai Booking Worker bằng Docker Compose.
+- Bổ sung thư viện libgssapi-krb5-2 vào Dockerfile của API và Worker.
+
+### Kết quả kiểm thử
+
+| Kịch bản | Kết quả |
+|---|---|
+| Số lượng vé không hợp lệ | HTTP 400 |
+| Sự kiện hoặc người dùng không tồn tại | HTTP 404 |
+| Hai yêu cầu đặt 60 vé khi chỉ có 100 vé | Một Confirmed, một Rejected, còn 40 vé |
+| Worker tạm ngừng | Thông điệp được lưu trong RabbitMQ và xử lý khi Worker hoạt động trở lại |
+| RabbitMQ tạm ngừng | Booking được lưu với trạng thái Pending |
+| Phục hồi Booking 6 | Confirmed, số vé giảm từ 35 xuống 30 |
+| Phục hồi Booking 7 | Confirmed, số vé giảm từ 30 xuống 25 |
+| Hai Worker xử lý hai yêu cầu 200 vé | Booking 9 Confirmed, Booking 8 Rejected, còn 100 vé |
+| Kiểm tra hàng đợi sau xử lý | Ready = 0, Unacknowledged = 0 |
+| Kết nối PostgreSQL sau khi cập nhật Dockerfile | Thành công |
+
+### Cơ chế phục hồi
+
+BookingRecoveryService chạy định kỳ mỗi 30 giây, tìm các Booking Pending tồn đọng và gửi lại thông điệp vào RabbitMQ.
+
+Worker sử dụng PostgreSQL Transaction, SELECT FOR UPDATE và UPDATE có điều kiện để đảm bảo tính nhất quán dữ liệu, chống xử lý lặp cùng Booking ID và hạn chế bán vượt số lượng vé.
+
+### Hạn chế
+
+Cơ chế phục hồi có thể gửi trùng thông điệp. API hiện vẫn trả về HTTP 503 nếu không xác nhận được việc gửi thông điệp, mặc dù Booking đã được lưu. Việc gửi lại POST có thể tạo Booking mới trùng lặp. Hệ thống chưa triển khai Transactional Outbox hoàn chỉnh.

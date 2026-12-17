@@ -19,6 +19,13 @@ RUN dotnet publish "Ticket.Api.csproj" \
 # Giai đoạn 2: Chạy ứng dụng
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 
+USER root
+
+# Cài đặt thư viện hỗ trợ GSSAPI cho PostgreSQL
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 EXPOSE 8080

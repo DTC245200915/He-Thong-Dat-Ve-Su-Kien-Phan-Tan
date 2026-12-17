@@ -12,6 +12,9 @@ builder.Services.AddOpenApi();
 // Đăng ký dịch vụ gửi thông điệp RabbitMQ
 builder.Services.AddSingleton<RabbitMqPublisher>();
 
+// Tuần 6: Đăng ký dịch vụ tự động phục hồi Booking Pending
+builder.Services.AddHostedService<BookingRecoveryService>();
+
 // Kết nối PostgreSQL
 builder.Services.AddDbContext<TicketDbContext>(options =>
     options.UseNpgsql(

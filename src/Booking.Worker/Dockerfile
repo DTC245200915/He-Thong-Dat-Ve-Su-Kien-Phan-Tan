@@ -19,6 +19,13 @@ RUN dotnet publish "Booking.Worker.csproj" \
 # Giai đoạn 2: Chạy ứng dụng
 FROM mcr.microsoft.com/dotnet/runtime:10.0 AS final
 
+USER root
+
+# Cài đặt thư viện hỗ trợ GSSAPI cho PostgreSQL
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY --from=build /app/publish .
